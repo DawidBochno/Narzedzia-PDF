@@ -450,15 +450,25 @@ def gui():
     import tkinter as tk
     from tkinter import filedialog, ttk, scrolledtext
 
+    try:  # ostry tekst na ekranach ze skalowaniem 125/150%
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
     try:  # przeciaganie plikow z Eksploratora; bez biblioteki program dziala, tylko bez tego
         from tkinterdnd2 import TkinterDnD, DND_FILES
         root = TkinterDnD.Tk()
     except ImportError:
         root, DND_FILES = tk.Tk(), None
-    root.title("Narzedzia PDF")
+    root.title("Narzędzia PDF")
     cfg = load_settings()
-    root.geometry(cfg.get("size", "1040x720"))  # sam rozmiar - pozycja mogla byc na odlaczonym monitorze
-    pad = dict(padx=6, pady=3)
+    skala = root.winfo_fpixels("1i") / 96
+    px = lambda n: int(n * skala)
+    ekran = lambda w, h: (min(px(w), root.winfo_screenwidth() - 40),
+                          min(px(h), root.winfo_screenheight() - 80))
+    m, gap = px(12), px(4)  # margines okna, odstep
+    root.geometry(cfg.get("size") or "%dx%d" % ekran(1040, 760))
+    root.minsize(*ekran(860, 640))
 
     v_op = tk.StringVar(value=cfg.get("op") if cfg.get("op") in OPS else next(iter(OPS)))
     out_default = os.path.join(APP_DIR, "OUTPUT")
@@ -467,14 +477,14 @@ def gui():
     items, counts, sigs = [], {}, set()  # pliki na liscie (kolejnosc = kolejnosc laczenia), liczba stron
 
     top = ttk.Frame(root)
-    top.pack(fill="x", **pad)
-    ttk.Label(top, text="Operacja:").pack(side="left", **pad)
+    top.pack(fill="x", padx=m, pady=(m, 0))
+    ttk.Label(top, text="Operacja:").pack(side="left")
     ttk.Combobox(top, textvariable=v_op, values=list(OPS), state="readonly",
-                 width=30).pack(side="left", **pad)
+                 width=30).pack(side="left", padx=(2 * gap, 0))
 
-    lf = ttk.LabelFrame(root, text="Pliki - " + ("przeciagnij tutaj pliki lub foldery. " if DND_FILES else "")
-                        + "Kolejnosc na liscie = kolejnosc laczenia (przeciagnij wiersz mysza albo W gore / W dol)")
-    lf.pack(fill="both", expand=True, **pad)
+    lf = ttk.LabelFrame(root, text="Pliki - " + ("przeciągnij tutaj pliki lub foldery. " if DND_FILES else "")
+                        + "Kolejność na liście = kolejność łączenia (przeciągnij wiersz myszą albo W górę / W dół)")
+    lf.pack(fill="both", expand=True, padx=m, pady=(2 * gap, 0))
     lb = tk.Listbox(lf, selectmode="extended", height=10, activestyle="none")
     sb = ttk.Scrollbar(lf, command=lb.yview)
     lb.config(yscrollcommand=sb.set)
@@ -482,7 +492,7 @@ def gui():
     sb.pack(side="left", fill="y", pady=6)
     side = ttk.Frame(lf)
     side.pack(side="left", fill="y", padx=6, pady=6)
-    box = ttk.Frame(lf, width=230, height=230, relief="groove")
+    box = ttk.Frame(lf, width=px(230), height=px(230), relief="groove")
     box.pack(side="left", anchor="n", padx=6, pady=6)
     box.pack_propagate(False)  # staly rozmiar - okno nie skacze przy zmianie podgladu
     preview = ttk.Label(box, anchor="center", justify="center", foreground="#666")
@@ -493,14 +503,14 @@ def gui():
     def show_preview(*_):
         sel = lb.curselection()
         if not sel:
-            return preview.config(image="", text="Podglad pierwszej strony:\nzaznacz plik na liscie")
+            return preview.config(image="", text="Podgląd pierwszej strony:\nzaznacz plik na liście")
         p = items[sel[0]]
         if p not in thumbs:
             try:
                 thumbs[p] = tk.PhotoImage(data=base64.b64encode(thumbnail(p)))
             except Exception:
                 thumbs[p] = None
-        preview.config(image=thumbs[p] or "", text="" if thumbs[p] else "Brak podgladu")
+        preview.config(image=thumbs[p] or "", text="" if thumbs[p] else "Brak podglądu")
 
     def refresh(select=()):
         lb.delete(0, "end")
@@ -513,8 +523,8 @@ def gui():
             lb.see(select[0])
         total = sum(c for c in counts.values() if c != "?")
         n_sig = sum(p in sigs for p in items)
-        status.config(text="Plikow: %d, stron razem: %d" % (len(items), total) if items else
-                      "Lista jest pusta - dodaj pliki przyciskiem lub przeciagnij je na liste.",
+        status.config(text="Plików: %d, stron razem: %d" % (len(items), total) if items else
+                      "Lista jest pusta - dodaj pliki przyciskiem lub przeciągnij je na listę.",
                       foreground="#666")
         if n_sig:
             status.config(text=status.cget("text") + "   |   Podpisane: %d - po zmianie podpis nie bedzie wazny"
@@ -592,32 +602,33 @@ def gui():
     for text, cmd in (("Dodaj pliki...", lambda: add(filedialog.askopenfilenames(filetypes=types, initialdir=in_dir))),
                       ("Dodaj folder...", lambda: add([d] if (d := filedialog.askdirectory(initialdir=in_dir)) else [])),
                       (None, None),
-                      ("W gore", lambda: move(-1)), ("W dol", lambda: move(1)), ("Sortuj A-Z", sort_az),
+                      ("W górę", lambda: move(-1)), ("W dół", lambda: move(1)), ("Sortuj A-Z", sort_az),
                       (None, None),
-                      ("Usun z listy", remove), ("Wyczysc liste", clear)):
+                      ("Usuń z listy", remove), ("Wyczyść listę", clear)):
         if text:
             ttk.Button(side, text=text, command=cmd, width=16).pack(pady=2)
         else:
             ttk.Separator(side).pack(fill="x", pady=6)
-    status.pack(anchor="w", padx=12)
+    status.pack(anchor="w", padx=m)
 
     f = ttk.Frame(root)
-    f.pack(fill="x", **pad)
-    ttk.Label(f, text="Folder wyjsciowy:").grid(row=2, column=0, sticky="w", **pad)
-    ttk.Entry(f, textvariable=v_out, width=62).grid(row=2, column=1, **pad)
+    f.pack(fill="x", padx=m, pady=(2 * gap, 0))
+    f.columnconfigure(1, weight=1)
+    ttk.Label(f, text="Folder wyników:").grid(row=0, column=0, sticky="w", padx=(0, 2 * gap), pady=gap)
+    ttk.Entry(f, textvariable=v_out).grid(row=0, column=1, sticky="ew", pady=gap)
     ttk.Button(f, text="Wybierz...", command=lambda: v_out.set(
-        filedialog.askdirectory() or v_out.get())).grid(row=2, column=2, **pad)
+        filedialog.askdirectory() or v_out.get())).grid(row=0, column=2, padx=(2 * gap, 0), pady=gap)
 
-    ttk.Label(f, text="Strony:").grid(row=3, column=0, sticky="w", **pad)
-    e_pages = ttk.Entry(f, textvariable=v_pages, width=62)
-    e_pages.grid(row=3, column=1, **pad)
-    h_pages = ttk.Label(f, foreground="#666")
-    h_pages.grid(row=4, column=1, sticky="w", padx=6)
-    ttk.Label(f, text="Wartosc:").grid(row=5, column=0, sticky="w", **pad)
-    e_value = ttk.Entry(f, textvariable=v_value, width=62)
-    e_value.grid(row=5, column=1, **pad)
-    h_value = ttk.Label(f, foreground="#666")
-    h_value.grid(row=6, column=1, sticky="w", padx=6)
+    ttk.Label(f, text="Strony:").grid(row=1, column=0, sticky="w", pady=gap)
+    e_pages = ttk.Entry(f, textvariable=v_pages)
+    e_pages.grid(row=1, column=1, sticky="ew", pady=gap)
+    h_pages = ttk.Label(f, foreground="#595959")
+    h_pages.grid(row=2, column=1, sticky="w")
+    ttk.Label(f, text="Wartość:").grid(row=3, column=0, sticky="w", pady=gap)
+    e_value = ttk.Entry(f, textvariable=v_value)
+    e_value.grid(row=3, column=1, sticky="ew", pady=gap)
+    h_value = ttk.Label(f, foreground="#595959")
+    h_value.grid(row=4, column=1, sticky="w")
 
     def on_op(*_):
         _, _, hp, hv = OPS[v_op.get()]
@@ -631,10 +642,11 @@ def gui():
     v_op.trace_add("write", on_op)
     on_op()
 
+    # --- pasek akcji: glowny przycisk zawsze pierwszy z lewej
     bar = ttk.Frame(root)
-    bar.pack(pady=6)
-    btn = ttk.Button(bar, text="Wykonaj")
-    btn.pack(side="left", padx=6)
+    bar.pack(fill="x", padx=m, pady=(m, 2 * gap))
+    btn = ttk.Button(bar, text="Wykonaj", default="active", width=18)
+    btn.pack(side="left", ipady=gap)
 
     def open_out():
         out = v_out.get().strip('" ')
@@ -642,10 +654,10 @@ def gui():
             os.makedirs(out, exist_ok=True)
             os.startfile(out)
 
-    ttk.Button(bar, text="Otworz folder wynikow", command=open_out).pack(side="left", padx=6)
+    ttk.Button(bar, text="Otwórz folder wyników", command=open_out).pack(side="left", padx=(2 * gap, 0), ipady=gap)
 
-    log_box = scrolledtext.ScrolledText(root, height=8)
-    log_box.pack(fill="both", expand=True, **pad)
+    log_box = scrolledtext.ScrolledText(root, height=7, font=("Consolas", 9))
+    log_box.pack(fill="both", expand=True, padx=m, pady=(0, m))
 
     def log(msg):
         def put():
@@ -677,6 +689,15 @@ def gui():
 
     btn.config(command=start)
 
+    def enter(ev):
+        if ev.widget.winfo_class() == "TButton":
+            ev.widget.invoke()
+        elif ev.widget.winfo_class() != "Text":
+            btn.invoke()
+
+    root.bind("<Return>", enter)
+    btn.focus_set()
+
     def on_close():
         out = v_out.get().strip('" ')
         save_settings({"op": v_op.get(),
@@ -684,7 +705,7 @@ def gui():
                        "out": "" if os.path.normpath(out) == os.path.normpath(out_default) else out,
                        # zminimalizowane/zmaksymalizowane okno - zostaje poprzedni rozmiar
                        "size": "%dx%d" % (root.winfo_width(), root.winfo_height())
-                       if root.state() == "normal" else cfg.get("size", "1040x720")})
+                       if root.state() == "normal" else cfg.get("size", "")})
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", on_close)
